@@ -24,7 +24,9 @@ function onPose(people){
     free.delete(best);best.x=m.x;best.y=m.y;best.seen=now;
     p.h.forEach((h,k)=>{
       if(!h){best.hands[k]=null;return}
-      const n=map(h),o=best.hands[k];best.hands[k]=n;
+      const n=map(h),o=best.hands[k];
+      if(o){const a=Math.min(1,.45+Math.hypot(n.x-o.x,n.y-o.y)/(H*.15));n.x=o.x+(n.x-o.x)*a;n.y=o.y+(n.y-o.y)*a}
+      best.hands[k]=n;
       best.trail[k].push({...n,t:now});
       if(o&&Math.hypot(n.x-o.x,n.y-o.y)>H*.025)slash(best,o,n);
     });

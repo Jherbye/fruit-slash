@@ -1,0 +1,79 @@
+const c=document.getElementById('c'),g=c.getContext('2d'),join=document.getElementById('join'),msg=document.getElementById('msg');
+let W,H;function size(){W=c.width=innerWidth;H=c.height=innerHeight}size();onresize=size;
+const COLORS=['#ffd23f','#4cc9f0','#ff70a6'],FRUITS=['🍉','🍊','🍎','🍍','🥝','🍓'];
+const slots=[0,1,2].map(i=>({i,seen:0,x:0,y:0,hands:[null,null],trail:[[],[]],score:0}));
+let fruits=[],bits=[],state='ready',end=0,spawn=0,last=performance.now();
+
+const peer=new Peer();
+peer.on('open',id=>{const u=new URL('phone.html',location.href);u.searchParams.set('id',id);new QRCode(document.getElementById('qr'),{text:u.href,width:512,height:512})});
+peer.on('error',e=>{msg.textContent='Connection problem ('+e.type+'). Refresh this page.'});
+peer.on('connection',conn=>{
+  conn.on('open',()=>join.style.display='none');
+  conn.on('data',onPose);
+  conn.on('close',()=>{join.style.display='flex';msg.textContent='Phone disconnected. Scan the code again.'});
+});
+
+// mirror the camera and stretch a little so screen edges are reachable
+const map=p=>({x:((1-p[0]-.5)*1.25+.5)*W,y:((p[1]-.5)*1.25+.5)*H});
+
+function onPose(people){
+  const now=performance.now(),free=new Set(slots);
+  for(const p of people.slice(0,3)){
+    const m=map(p.b);let best=null,bd=Infinity;
+    for(const s of free){const d=now-s.seen<1500?Math.hypot(s.x-m.x,s.y-m.y):W*2+s.i;if(d<bd){bd=d;best=s}}
+    free.delete(best);best.x=m.x;best.y=m.y;best.seen=now;
+    p.h.forEach((h,k)=>{
+      if(!h){best.hands[k]=null;return}
+      const n=map(h),o=best.hands[k];best.hands[k]=n;
+      best.trail[k].push({...n,t:now});
+      if(o&&Math.hypot(n.x-o.x,n.y-o.y)>H*.025)slash(best,o,n);
+    });
+  }
+}
+
+function dist(f,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((f.x-a.x)*dx+(f.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(a.x+t*dx-f.x,a.y+t*dy-f.y)}
+function slash(s,a,b){
+  if(state!=='play'){if(dist({x:W/2,y:H*.55},a,b)<H*.09)start();return}
+  for(const f of fruits){
+    if(f.dead||dist(f,a,b)>H*.08)continue;
+    f.dead=true;s.score=Math.max(0,s.score+(f.bomb?-5:1));
+    for(const d of [-1,1])bits.push({x:f.x,y:f.y,vx:f.vx+d*H*.2,vy:-H*.2,e:f.bomb?'💥':f.e,life:.8});
+  }
+}
+function start(){state='play';fruits=[];end=performance.now()+60000;slots.forEach(s=>s.score=0)}
+addEventListener('keydown',e=>{if(e.key==='Enter'&&state!=='play')start()});
+
+function text(t,x,y,s,col='#fff8e7'){g.font=s+'px "Lilita One",system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle=col;g.fillText(t,x,y)}
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;g.clearRect(0,0,W,H);
+  if(state==='play'){
+    if(now>end){state='over';fruits=[]}
+    else if((spawn-=dt)<0){
+      const n=Math.max(1,slots.filter(s=>now-s.seen<1500).length);spawn=.9/Math.sqrt(n);
+      const x=W*(.15+Math.random()*.7);
+      fruits.push({x,y:H*1.05,vx:(W/2-x)*.25+(Math.random()-.5)*W*.1,vy:-H*(1.05+Math.random()*.2),bomb:Math.random()<.15,e:FRUITS[Math.random()*FRUITS.length|0]});
+    }
+  }
+  for(const f of fruits){f.vy+=H*.75*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;text(f.bomb?'💣':f.e,f.x,f.y,H*.11)}
+  fruits=fruits.filter(f=>!f.dead&&f.y<H*1.15);
+  for(const b of bits){b.life-=dt;b.vy+=H*.9*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;text(b.e,b.x,b.y,H*.07)}
+  bits=bits.filter(b=>b.life>0);
+  g.lineCap='round';
+  for(const s of slots){
+    s.trail=s.trail.map(t=>t.filter(p=>now-p.t<180));
+    if(now-s.seen>1500)continue;
+    g.strokeStyle=g.fillStyle=COLORS[s.i];
+    s.trail.forEach((t,k)=>{
+      g.lineWidth=H*.015;g.beginPath();t.forEach((p,j)=>j?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.stroke();
+      const h=s.hands[k];if(h){g.beginPath();g.arc(h.x,h.y,H*.02,0,7);g.fill()}
+    });
+  }
+  slots.forEach((s,i)=>{if(s.score||now-s.seen<1500)text('P'+(i+1)+'  '+s.score,W*(.15+i*.35),H*.1,H*.06,COLORS[i])});
+  if(state==='play')text(Math.ceil((end-now)/1000),W/2,H*.2,H*.07);
+  else{
+    if(state==='over'){const top=Math.max(...slots.map(s=>s.score)),w=slots.filter(s=>top&&s.score===top).map(s=>'P'+(s.i+1));text(w.length?w.join(' and ')+(w.length>1?' tie!':' wins!'):'Time’s up!',W/2,H*.3,H*.1)}
+    text('🍉',W/2,H*.55,H*.15);text('Slash the melon to '+(state==='over'?'play again':'start'),W/2,H*.7,H*.05);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);

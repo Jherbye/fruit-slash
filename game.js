@@ -52,28 +52,50 @@ function onPose(people){
 
 function dist(f,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((f.x-a.x)*dx+(f.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(a.x+t*dx-f.x,a.y+t*dy-f.y)}
 function slash(s,a,b){
-  if(state!=='play'){if(dist({x:W/2,y:H*.55},a,b)<H*.09)start();return}
+  if(state!=='play'){
+    if(performance.now()<lock)return;
+    if(dist({x:W*.35,y:H*.55},a,b)<H*.09)start('fruit');else if(dist({x:W*.65,y:H*.55},a,b)<H*.09)start('box');
+    return;
+  }
+  if(game==='box'){if(s.pad&&dist(s.pad,a,b)<H*.09){s.score++;bits.push({x:s.pad.x,y:s.pad.y,vx:0,vy:-H*.3,e:'💥',life:.5});s.pad=null}return}
   for(const f of fruits){
     if(f.dead||dist(f,a,b)>H*.08)continue;
     f.dead=true;s.score=Math.max(0,s.score+(f.bomb?-5:1));
     for(const d of [-1,1])bits.push({x:f.x,y:f.y,vx:f.vx+d*H*.2,vy:-H*.2,e:f.bomb?'💥':f.e,life:.8});
   }
 }
-function start(){state='play';fruits=[];end=performance.now()+60000;slots.forEach(s=>s.score=0)}
-addEventListener('keydown',e=>{if(e.key==='Enter'&&state!=='play')start()});
+let game='fruit',lock=0;
+function boxing(now,dt){
+  for(const s of slots){
+    if(now-s.seen>500){s.pad=s.glove=null;continue}
+    if(s.pad&&now>s.pad.until)s.pad=null;
+    if(!s.pad){const d=Math.random()<.5?-1:1;s.pad={x:Math.max(W*.05,Math.min(W*.95,s.x+d*H*(.24+Math.random()*.1))),y:Math.max(H*.15,s.y-H*(Math.random()*.25)),until:now+2500}}
+    g.beginPath();g.arc(s.pad.x,s.pad.y,H*.07,0,7);g.fillStyle=COLORS[s.i];g.fill();text('🎯',s.pad.x,s.pad.y,H*.08);
+    if(!s.glove&&Math.random()<dt/5)s.glove={x:s.x,y:s.y,t:0};
+    const v=s.glove;
+    if(v){
+      v.t+=dt;g.beginPath();g.arc(v.x,v.y,H*.12,0,7);g.strokeStyle='#ff4d4d';g.lineWidth=H*.01;g.stroke();
+      text('🥊',v.x,v.y,H*(.05+.12*Math.min(1,v.t/1.4)));text('MOVE!',v.x,v.y-H*.16,H*.05,'#ff4d4d');
+      if(v.t>1.4){const hit=Math.abs(s.x-v.x)<H*.12&&Math.abs(s.y-v.y)<H*.15;if(hit)s.score=Math.max(0,s.score-3);bits.push({x:v.x,y:v.y,vx:0,vy:-H*.2,e:hit?'💥':'💨',life:.6});s.glove=null}
+    }
+  }
+}
+function start(mode){game=mode;slots.forEach(s=>s.pad=s.glove=null);state='play';fruits=[];end=performance.now()+60000;slots.forEach(s=>s.score=0)}
+addEventListener('keydown',e=>{if(e.key==='Enter'&&state!=='play')start(game)});
 
 function text(t,x,y,s,col='#fff8e7'){g.font=s+'px "Lilita One",system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle=col;g.fillText(t,x,y)}
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;g.clearRect(0,0,W,H);
   if(state==='play'){
-    if(now>end){state='over';fruits=[]}
-    else if((spawn-=dt)<0){
+    if(now>end){state='over';fruits=[];lock=now+2500}
+    else if(game==='fruit'&&(spawn-=dt)<0){
       const n=Math.max(1,slots.filter(s=>now-s.seen<1500).length);spawn=.9/Math.sqrt(n);
       const x=W*(.15+Math.random()*.7);
       fruits.push({x,y:H*1.05,vx:(W/2-x)*.25+(Math.random()-.5)*W*.1,vy:-H*(1.05+Math.random()*.2),bomb:Math.random()<.15,e:FRUITS[Math.random()*FRUITS.length|0]});
     }
   }
   preview(now);
+  if(state==='play'&&game==='box')boxing(now,dt);
   for(const f of fruits){f.vy+=H*.75*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;text(f.bomb?'💣':f.e,f.x,f.y,H*.11)}
   fruits=fruits.filter(f=>!f.dead&&f.y<H*1.15);
   for(const b of bits){b.life-=dt;b.vy+=H*.9*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;text(b.e,b.x,b.y,H*.07)}
@@ -92,7 +114,7 @@ function loop(now){
   if(state==='play')text(Math.ceil((end-now)/1000),W/2,H*.2,H*.07);
   else{
     if(state==='over'){const top=Math.max(...slots.map(s=>s.score)),w=slots.filter(s=>top&&s.score===top).map(s=>'P'+(s.i+1));text(w.length?w.join(' and ')+(w.length>1?' tie!':' wins!'):'Time’s up!',W/2,H*.3,H*.1)}
-    text('🍉',W/2,H*.55,H*.15);text('Slash the melon to '+(state==='over'?'play again':'start'),W/2,H*.7,H*.05);
+    text('🍉',W*.35,H*.55,H*.15);text('Fruit Slash',W*.35,H*.68,H*.05);text('🥊',W*.65,H*.55,H*.15);text('Boxing',W*.65,H*.68,H*.05);text('Swipe an icon to play',W/2,H*.8,H*.04);
   }
   requestAnimationFrame(loop);
 }

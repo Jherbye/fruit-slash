@@ -13,7 +13,7 @@ const BONES=[[11,12],[11,13],[13,15],[15,19],[12,14],[14,16],[16,20],[11,23],[12
 function preview(now){
   if(!cam.videoWidth)return;
   const w=W*.26,h=w*cam.videoHeight/cam.videoWidth,x=W-w-16,y=H-h-16;
-  g.save();g.translate(x+w,y);g.scale(-1,1);g.drawImage(cam,0,0,w,h);
+  g.save();g.translate(behind?x:x+w,y);g.scale(behind?1:-1,1);g.drawImage(cam,0,0,w,h);
   g.lineWidth=w/120;g.lineCap='round';
   for(const s of slots){
     if(now-s.seen>500||!s.s)continue;
@@ -29,10 +29,12 @@ peer.on('connection',conn=>{
 });
 
 // mirror the camera and stretch a little so screen edges are reachable
-const map=p=>({x:((1-p[0]-.5)*1.25+.5)*W,y:((p[1]-.5)*1.25+.5)*H});
+let behind=false;
+const map=p=>({x:(((behind?p[0]:1-p[0])-.5)*1.25+.5)*W,y:((p[1]-.5)*1.25+.5)*H});
 
 function onPose(people){
   const now=performance.now(),free=new Set(slots);
+  if(people.length)behind=people[0].back;
   for(const p of people.slice(0,3)){
     const m=map(p.b);let best=null,bd=Infinity;
     for(const s of free){const d=now-s.seen<1500?Math.hypot(s.x-m.x,s.y-m.y):W*2+s.i;if(d<bd){bd=d;best=s}}

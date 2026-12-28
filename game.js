@@ -7,6 +7,21 @@ let fruits=[],bits=[],state='ready',end=0,spawn=0,last=performance.now();
 const peer=new Peer();
 peer.on('open',id=>{const u=new URL('phone.html',location.href);u.searchParams.set('id',id);new QRCode(document.getElementById('qr'),{text:u.href,width:512,height:512})});
 peer.on('error',e=>{msg.textContent='Connection problem ('+e.type+'). Refresh this page.'});
+const cam=document.createElement('video');cam.muted=cam.playsInline=true;
+peer.on('call',call=>{call.answer();call.on('stream',s=>{cam.srcObject=s;cam.play().catch(()=>{})})});
+const BONES=[[11,12],[11,13],[13,15],[15,19],[12,14],[14,16],[16,20],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+function preview(now){
+  if(!cam.videoWidth)return;
+  const w=W*.26,h=w*cam.videoHeight/cam.videoWidth,x=W-w-16,y=H-h-16;
+  g.save();g.translate(x+w,y);g.scale(-1,1);g.drawImage(cam,0,0,w,h);
+  g.lineWidth=w/120;g.lineCap='round';
+  for(const s of slots){
+    if(now-s.seen>500||!s.s)continue;
+    g.strokeStyle=COLORS[s.i];
+    for(const [a,b] of BONES){const p=s.s[a],q=s.s[b];if(p&&q){g.beginPath();g.moveTo(p[0]*w,p[1]*h);g.lineTo(q[0]*w,q[1]*h);g.stroke()}}
+  }
+  g.restore();
+}
 peer.on('connection',conn=>{
   conn.on('open',()=>join.style.display='none');
   conn.on('data',onPose);
@@ -21,7 +36,7 @@ function onPose(people){
   for(const p of people.slice(0,3)){
     const m=map(p.b);let best=null,bd=Infinity;
     for(const s of free){const d=now-s.seen<1500?Math.hypot(s.x-m.x,s.y-m.y):W*2+s.i;if(d<bd){bd=d;best=s}}
-    free.delete(best);best.x=m.x;best.y=m.y;best.seen=now;
+    free.delete(best);best.x=m.x;best.y=m.y;best.seen=now;best.s=p.s;
     p.h.forEach((h,k)=>{
       if(!h){best.hands[k]=null;return}
       const n=map(h),o=best.hands[k];
@@ -56,6 +71,7 @@ function loop(now){
       fruits.push({x,y:H*1.05,vx:(W/2-x)*.25+(Math.random()-.5)*W*.1,vy:-H*(1.05+Math.random()*.2),bomb:Math.random()<.15,e:FRUITS[Math.random()*FRUITS.length|0]});
     }
   }
+  preview(now);
   for(const f of fruits){f.vy+=H*.75*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;text(f.bomb?'💣':f.e,f.x,f.y,H*.11)}
   fruits=fruits.filter(f=>!f.dead&&f.y<H*1.15);
   for(const b of bits){b.life-=dt;b.vy+=H*.9*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;text(b.e,b.x,b.y,H*.07)}

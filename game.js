@@ -1,7 +1,7 @@
 const c=document.getElementById('c'),g=c.getContext('2d'),join=document.getElementById('join'),msg=document.getElementById('msg');
 let W,H;function size(){W=c.width=innerWidth;H=c.height=innerHeight}size();onresize=size;
 const COLORS=['#ffd23f','#4cc9f0','#ff70a6'],FRUITS=['🍉','🍊','🍎','🍍','🥝','🍓'];
-const slots=[0,1,2].map(i=>({i,seen:0,x:0,y:0,dx:0,dy:0,size:0,foot:null,hands:[null,null],vel:[{},{}],trail:[[],[]],score:0}));
+const slots=[0,1,2].map(i=>({i,by:null,seen:0,x:0,y:0,dx:0,dy:0,size:0,foot:null,hands:[null,null],vel:[{},{}],trail:[[],[]],score:0}));
 let fruits=[],bits=[],state='ready',end=0,spawn=0,last=performance.now();
 
 const peer=new Peer();
@@ -52,7 +52,7 @@ function onPose(people){
     const best=owners[n],l=p.l,gap=(now-best.seen)/1000;
     if(gap>.3){best.hands=[null,null];best.trail=[[],[]];best.dx=best.dy=0;if(gap>4)best.foot=null}
     else if(gap>0){best.dx=(p.x-best.x)/gap;best.dy=(p.y-best.y)/gap}
-    Object.assign(best,{x:p.x,y:p.y,size:p.size,seen:now,s:l});
+    Object.assign(best,{by:null,x:p.x,y:p.y,size:p.size,seen:now,s:l});
     // remember where the feet were: they are often hidden when players stand behind each other
     const feet=[27,28,29,30,31,32].filter(i=>p.raw[i][2]>.5&&p.raw[i][1]<1).map(i=>[p.raw[i][0],p.raw[i][1]]);
     if(feet.length)best.foot={pts:feet,t:now};
@@ -73,6 +73,13 @@ function onPose(people){
       if(moved>H*.025&&moved<H*.45)slash(best,o,n);
     });
   });
+  // a player who vanished next to someone else is probably behind them
+  const visible=slots.filter(s=>s.seen===now);
+  for(const s of slots){
+    if(!s.seen||s.seen===now)continue;
+    if(!s.by&&now-s.seen<600)s.by=Shared.occluder(s,visible);
+    else if(s.by&&now-s.seen>15000)s.by=null;
+  }
 }
 
 // Floor is Lava: tiles on the floor area that was set up on the phone
@@ -80,6 +87,13 @@ let tiles=[],phase='ready',until=0,round=0;
 function tilePath(c,r){
   Shared.cellQuad(Shared.homography(floor.quad),floor.cols,floor.rows,c,r).forEach((q,i)=>{const p=map(q);i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y)});
   g.closePath();
+}
+function furniture(){
+  for(const b of floor.boxes||[]){
+    const p=map([b.x0,b.y0]),q=map([b.x1,b.y1]),x=Math.min(p.x,q.x),w=Math.abs(q.x-p.x);
+    g.strokeStyle=b.safe?'#7dff6a':'#ff4d4d';g.lineWidth=H*.008;g.strokeRect(x,p.y,w,q.y-p.y);
+    text(b.safe?'🛋️ Safe':'⛔ Keep off',x+w/2,p.y+H*.03,H*.035);
+  }
 }
 function grid(fill){
   for(let r=0;r<floor.rows;r++)for(let c=0;c<floor.cols;c++){
@@ -96,12 +110,15 @@ function lava(now){
     if(phase!=='warn'){
       phase='warn';until=now+Math.max(3000,5500-round*300);round++;
       const all=[];for(let r=0;r<floor.rows;r++)for(let c=0;c<floor.cols;c++)all.push({c,r});
-      tiles=all.sort(()=>Math.random()-.5).slice(0,Math.max(1,playing.length));
+      // never ask anyone to stand where the sofa is
+      const free=all.filter(t=>!Shared.blocked(floor.quad,floor.cols,floor.rows,t.c,t.r,floor.boxes||[]));
+      tiles=(free.length?free:all).sort(()=>Math.random()-.5).slice(0,Math.max(1,playing.length));
     }else{
       phase='lava';until=now+2500;
       for(const s of playing){
         if(!s.foot||now-s.foot.t>2500)continue; // feet never seen lately: no point, no penalty
-        const safe=s.foot.pts.some(([x,y])=>tiles.some(t=>Shared.inCell(floor.quad,floor.cols,floor.rows,t.c,t.r,x,y)));
+        const safe=s.foot.pts.some(([x,y])=>(floor.boxes||[]).some(b=>b.safe&&Shared.onBox(b,x,y))||
+          tiles.some(t=>Shared.inCell(floor.quad,floor.cols,floor.rows,t.c,t.r,x,y)));
         const at=map(s.foot.pts[0]);
         if(safe)s.score++;
         bits.push({x:at.x,y:at.y,vx:0,vy:-H*.3,e:safe?'✅':'🔥',life:1});
@@ -109,9 +126,10 @@ function lava(now){
     }
   }
   grid(safe=>safe?'rgba(125,255,106,.35)':phase==='lava'?'rgba(255,70,0,.6)':null);
+  furniture();
   // dots show where the game thinks each player is standing
   for(const s of playing)if(s.foot)for(const q of s.foot.pts){const p=map(q);g.beginPath();g.arc(p.x,p.y,H*.008,0,7);g.fillStyle=COLORS[s.i];g.fill()}
-  text(phase==='warn'?'Get on a green tile! '+Math.ceil((until-now)/1000):phase==='lava'?'LAVA!':'Get ready!',W/2,H*.3,H*.06);
+  text(phase==='warn'?((floor.boxes||[]).some(b=>b.safe)?'Get on a green tile or the sofa! ':'Get on a green tile! ')+Math.ceil((until-now)/1000):phase==='lava'?'LAVA!':'Get ready!',W/2,H*.3,H*.06);
 }
 
 function dist(f,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((f.x-a.x)*dx+(f.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(a.x+t*dx-f.x,a.y+t*dy-f.y)}
@@ -162,13 +180,14 @@ function loop(now){
     }
   }
   preview(now);
-  if(editing&&floor){tiles=[];grid(()=>null)}
+  if(editing&&floor){tiles=[];grid(()=>null);furniture()}
   if(state==='play'&&game==='lava')lava(now);
   if(state==='play'&&game==='box')boxing(now,dt);
   for(const f of fruits){f.vy+=H*.75*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;text(f.bomb?'💣':f.e,f.x,f.y,H*.11)}
   fruits=fruits.filter(f=>!f.dead&&f.y<H*1.15);
   for(const b of bits){b.life-=dt;b.vy+=H*.9*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;text(b.e,b.x,b.y,H*.07)}
   bits=bits.filter(b=>b.life>0);
+  for(const s of slots)if(s.by&&now-s.seen>400&&now-s.seen<15000)text('P'+(s.i+1)+' is behind P'+(s.by.i+1),s.by.x,Math.max(H*.15,s.by.y-s.by.size*1.3),H*.035,COLORS[s.i]);
   g.lineCap='round';
   for(const s of slots){
     s.trail=s.trail.map(t=>t.filter(p=>now-p.t<180));

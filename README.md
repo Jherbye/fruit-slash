@@ -16,7 +16,11 @@
 2. The phone guesses the floor. Drag the 4 dots to its corners if the guess is wrong, and choose the grid size.
 3. Tap "Floor is right, start". Set it up again if the phone moves.
 
+## Furniture
+Sofas and beds are detected as **Safe** spots; chairs, tables and TVs as **Keep off**. Green tiles avoid them. Check the boxes during setup: drag corners, tap to change, or tap + Furniture for anything missed.
+
 ## Tracking tips
+When a player is partly covered, the phone takes a second look, and the TV shows "P2 is behind P1". 
 A higher phone (table or chair height) sees players behind each other much better. A player who is completely hidden cannot be detected.
 
 Needs internet on both devices.

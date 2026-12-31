@@ -30,9 +30,12 @@ function dedupe(all,max,aspect){
 // so players who cross or overlap don't trade numbers.
 function assign(people,slots,now,unit){
   const cost=(p,s)=>{
-    if(!s.seen||now-s.seen>4000)return unit*20+s.i;
+    // a player covered by someone is remembered longer, and may step out next to whoever covers them
+    if(!s.seen||now-s.seen>(s.by?15000:4000))return unit*20+s.i;
     const t=Math.min(.25,(now-s.seen)/1000);
-    return Math.hypot(s.x+(s.dx||0)*t-p.x,s.y+(s.dy||0)*t-p.y)+Math.abs(s.size-p.size)*2;
+    let d=Math.hypot(s.x+(s.dx||0)*t-p.x,s.y+(s.dy||0)*t-p.y);
+    if(s.by)d=Math.min(d,Math.hypot(s.by.x-p.x,s.by.y-p.y)+unit*.02);
+    return d+Math.abs(s.size-p.size)*2;
   };
   let best=[],low=Infinity;
   (function go(i,used,sum){
@@ -41,6 +44,23 @@ function assign(people,slots,now,unit){
     for(const s of slots)if(!used.includes(s)){used.push(s);go(i+1,used,sum+cost(people[i],s));used.pop()}
   })(0,[],0);
   return best;
+}
+
+// Who is covering a player that just vanished? Someone visible, close by sideways and not clearly farther away.
+function occluder(lost,visible){
+  return visible.filter(f=>Math.abs(f.x-lost.x)<Math.max(f.size,lost.size)*.9&&f.size>lost.size*.85)
+    .sort((a,b)=>Math.abs(a.x-lost.x)-Math.abs(b.x-lost.x))[0]||null;
+}
+
+// ---------- furniture: {x0,y0,x1,y1,safe} in normalised image coordinates ----------
+const inBox=(b,x,y)=>x>=b.x0&&x<=b.x1&&y>=b.y0&&y<=b.y1;
+// feet on top of furniture: inside the box, above its base (below that is floor in front of it)
+const onBox=(b,x,y)=>x>=b.x0&&x<=b.x1&&y>=b.y0-.04&&y<=b.y1-(b.y1-b.y0)*.12;
+// is much of a tile taken up (or hidden) by furniture?
+function blocked(quad,cols,rows,c,r,boxes){
+  const m=homography(quad);let n=0;
+  for(const i of [.2,.5,.8])for(const j of [.2,.5,.8]){const [x,y]=apply(m,(c+i)/cols,(r+j)/rows);if(boxes.some(b=>inBox(b,x,y)))n++}
+  return n>=3;
 }
 
 // ---------- floor: four corners [far-left, far-right, near-right, near-left] ----------
@@ -106,6 +126,6 @@ function detectFloor(data,w,h,feet=[],boxes=[]){
   return {quad:quad.map(p=>[clamp(p[0],0,1),clamp(p[1],0,1)]),ok};
 }
 
-const api={dedupe,assign,DEFAULT_QUAD,homography,apply,invert,cellQuad,inCell,convex,detectFloor};
+const api={dedupe,assign,occluder,inBox,onBox,blocked,DEFAULT_QUAD,homography,apply,invert,cellQuad,inCell,convex,detectFloor};
 if(typeof module!=='undefined')module.exports=api;else root.Shared=api;
 })(this);

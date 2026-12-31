@@ -11,13 +11,8 @@
 2. Stand the phone sideways under the TV, facing the players, 2-3 m away.
 3. Pick a game on the phone. There is a 5 second countdown to get back into place. Rounds last 60 seconds; bombs cost 5 points.
 
-## Floor is Lava setup
-1. Set the phone where it will stay, with the floor in view, then tap Floor is Lava.
-2. The phone guesses the floor. Drag the 4 dots to its corners if the guess is wrong, and choose the grid size.
-3. Tap "Floor is right, start". Set it up again if the phone moves.
-
-## Furniture
-Sofas and beds are detected as **Safe** spots; chairs, tables and TVs as **Keep off**. Green tiles avoid them. Check the boxes during setup: drag corners, tap to change, or tap + Furniture for anything missed.
+## Floor is Lava
+You hold the phone (Switch camera to use the back one). A circle stays on the camera view: aim it where players must stand before the countdown ends. Keep their feet in view. Aim somewhere safe to run to.
 
 ## Tracking tips
 When a player is partly covered, the phone takes a second look, and the TV shows "P2 is behind P1". 

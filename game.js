@@ -23,16 +23,15 @@ function preview(now){
     for(const [a,b] of BONES){const p=s.s[a],q=s.s[b];if(p.v>.4&&q.v>.4){g.beginPath();g.moveTo(p.x,p.y);g.lineTo(q.x,q.y);g.stroke()}}
   }
 }
-let phone=null,floor=null,editing=false,sent='';
+let phone=null,sent='',players=2;
 peer.on('connection',conn=>{
   conn.on('open',()=>{phone=conn;sent='';join.style.display='none'});
   conn.on('data',m=>{
     if(m.t==='pose')onPose(m.people);
-    else if(m.t==='floor'){floor=m.floor;editing=m.editing}
-    else if(m.t==='start'&&state!=='play'&&state!=='countdown')start(m.game);
+    else if(m.t==='start'&&state!=='play'&&state!=='countdown'){players=m.players||2;start(m.game)}
     else if(m.t==='stop'){state='ready';fruits=[]}
   });
-  conn.on('close',()=>{if(phone!==conn)return;phone=null;floor=null;editing=false;state='ready';fruits=[];join.style.display='flex';msg.textContent='Phone disconnected. Scan the code again.'});
+  conn.on('close',()=>{if(phone!==conn)return;phone=null;state='ready';fruits=[];join.style.display='flex';msg.textContent='Phone disconnected. Scan the code again.'});
 });
 // tell the phone which screen to show
 function report(){const k=state+game;if(phone?.open&&k!==sent){sent=k;phone.send({t:'state',state,game})}}
@@ -82,54 +81,31 @@ function onPose(people){
   }
 }
 
-// Floor is Lava: tiles on the floor area that was set up on the phone
-let tiles=[],phase='ready',until=0,round=0;
-function tilePath(c,r){
-  Shared.cellQuad(Shared.homography(floor.quad),floor.cols,floor.rows,c,r).forEach((q,i)=>{const p=map(q);i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y)});
-  g.closePath();
-}
-function furniture(){
-  for(const b of floor.boxes||[]){
-    const p=map([b.x0,b.y0]),q=map([b.x1,b.y1]),x=Math.min(p.x,q.x),w=Math.abs(q.x-p.x);
-    g.strokeStyle=b.safe?'#7dff6a':'#ff4d4d';g.lineWidth=H*.008;g.strokeRect(x,p.y,w,q.y-p.y);
-    text(b.safe?'🛋️ Safe':'⛔ Keep off',x+w/2,p.y+H*.03,H*.035);
-  }
-}
-function grid(fill){
-  for(let r=0;r<floor.rows;r++)for(let c=0;c<floor.cols;c++){
-    const safe=tiles.some(t=>t.c===c&&t.r===r);
-    g.beginPath();tilePath(c,r);
-    const f=fill(safe);if(f){g.fillStyle=f;g.fill()}
-    g.strokeStyle=safe?'#7dff6a':'rgba(255,248,231,.55)';g.lineWidth=H*(safe?.012:.003);g.stroke();
-  }
-}
+// Floor is Lava: whoever holds the phone aims the circle, players run to it
+let phase='ready',until=0,round=0;
 function lava(now){
-  if(!floor)return;
+  const c=Shared.circle(players,(cam.videoWidth||16)/(cam.videoHeight||9));
   const playing=slots.filter(s=>now-s.seen<1500);
+  // only feet seen just now count: the camera moves, so old positions are wrong
+  const fresh=s=>s.foot&&now-s.foot.t<300;
+  const inside=s=>s.foot.pts.some(([x,y])=>Shared.inCircle(c,x,y));
   if(now>until){
-    if(phase!=='warn'){
-      phase='warn';until=now+Math.max(3000,5500-round*300);round++;
-      const all=[];for(let r=0;r<floor.rows;r++)for(let c=0;c<floor.cols;c++)all.push({c,r});
-      // never ask anyone to stand where the sofa is
-      const free=all.filter(t=>!Shared.blocked(floor.quad,floor.cols,floor.rows,t.c,t.r,floor.boxes||[]));
-      tiles=(free.length?free:all).sort(()=>Math.random()-.5).slice(0,Math.max(1,playing.length));
-    }else{
+    if(phase==='warn'){
       phase='lava';until=now+2500;
       for(const s of playing){
-        if(!s.foot||now-s.foot.t>2500)continue; // feet never seen lately: no point, no penalty
-        const safe=s.foot.pts.some(([x,y])=>(floor.boxes||[]).some(b=>b.safe&&Shared.onBox(b,x,y))||
-          tiles.some(t=>Shared.inCell(floor.quad,floor.cols,floor.rows,t.c,t.r,x,y)));
-        const at=map(s.foot.pts[0]);
+        if(!fresh(s))continue; // feet out of view: no point, no penalty
+        const safe=inside(s),at=map(s.foot.pts[0]);
         if(safe)s.score++;
         bits.push({x:at.x,y:at.y,vx:0,vy:-H*.3,e:safe?'✅':'🔥',life:1});
       }
-    }
+    }else{phase='warn';until=now+Math.max(3500,6000-round*300);round++}
   }
-  grid(safe=>safe?'rgba(125,255,106,.35)':phase==='lava'?'rgba(255,70,0,.6)':null);
-  furniture();
-  // dots show where the game thinks each player is standing
-  for(const s of playing)if(s.foot)for(const q of s.foot.pts){const p=map(q);g.beginPath();g.arc(p.x,p.y,H*.008,0,7);g.fillStyle=COLORS[s.i];g.fill()}
-  text(phase==='warn'?((floor.boxes||[]).some(b=>b.safe)?'Get on a green tile or the sofa! ':'Get on a green tile! ')+Math.ceil((until-now)/1000):phase==='lava'?'LAVA!':'Get ready!',W/2,H*.3,H*.06);
+  const at=map([c.x,c.y]);
+  g.beginPath();g.ellipse(at.x,at.y,c.rx*view.w,c.ry*view.h,0,0,7);
+  g.fillStyle=phase==='lava'?'rgba(255,70,0,.45)':'rgba(125,255,106,.35)';g.fill();
+  g.strokeStyle=phase==='lava'?'#ff4d4d':'#7dff6a';g.lineWidth=H*.012;g.stroke();
+  for(const s of playing)if(fresh(s))for(const q of s.foot.pts){const p=map(q);g.beginPath();g.arc(p.x,p.y,H*.008,0,7);g.fillStyle=COLORS[s.i];g.fill()}
+  text(phase==='warn'?'Stand in the circle! '+Math.ceil((until-now)/1000):phase==='lava'?'LAVA!':'Get ready!',W/2,H*.3,H*.06);
 }
 
 function dist(f,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((f.x-a.x)*dx+(f.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(a.x+t*dx-f.x,a.y+t*dy-f.y)}
@@ -160,8 +136,7 @@ function boxing(now,dt){
   }
 }
 function start(mode){
-  if(mode==='lava'&&!floor)return;
-  game=mode;editing=false;slots.forEach(s=>{s.pad=s.glove=null;s.score=0});fruits=[];tiles=[];round=0;
+  game=mode;slots.forEach(s=>{s.pad=s.glove=null;s.score=0});fruits=[];round=0;
   state='countdown';end=performance.now()+5000; // time to walk back from the phone
 }
 function begin(now){state='play';phase='ready';until=now+1000;end=now+60000}
@@ -180,7 +155,6 @@ function loop(now){
     }
   }
   preview(now);
-  if(editing&&floor){tiles=[];grid(()=>null);furniture()}
   if(state==='play'&&game==='lava')lava(now);
   if(state==='play'&&game==='box')boxing(now,dt);
   for(const f of fruits){f.vy+=H*.75*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;text(f.bomb?'💣':f.e,f.x,f.y,H*.11)}
@@ -201,7 +175,6 @@ function loop(now){
   slots.forEach((s,i)=>{if(s.score||now-s.seen<1500)text('P'+(i+1)+'  '+s.score,W*(.15+i*.35),H*.1,H*.06,COLORS[i])});
   if(state==='play')text(Math.ceil((end-now)/1000),W/2,H*.2,H*.07);
   else if(state==='countdown'){text('Get ready!',W/2,H*.35,H*.09);text(Math.max(1,Math.ceil((end-now)/1000)),W/2,H*.52,H*.18)}
-  else if(editing)text('Setting up the floor on the phone',W/2,H*.3,H*.05);
   else{
     if(state==='over'){const top=Math.max(...slots.map(s=>s.score)),w=slots.filter(s=>top&&s.score===top).map(s=>'P'+(s.i+1));text(w.length?w.join(' and ')+(w.length>1?' tie!':' wins!'):'Time’s up!',W/2,H*.3,H*.1)}
     text('🍉 Fruit Slash   🥊 Boxing   🌋 Lava',W/2,H*.62,H*.06);text('Pick a game on the phone',W/2,H*.75,H*.045);
